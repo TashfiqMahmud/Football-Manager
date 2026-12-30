@@ -320,7 +320,7 @@ function pickTeam(club, formation, wantedXi = [], wantedBench = []) {
 const myTeamPick = () => pickTeam(S.club.name, S.plan.formation, S.plan.xi, S.plan.bench);
 
 /* ===== Match engine: one minute at a time, so the manager can change things mid-match ===== */
-const advLevel = (p, ...groups) => groups.includes(advGroup(p)) ? advOf(p).reduce((t,[,l]) => t+l, 0) : 0;
+const advLevel = (p, ...groups) => groups.includes(advGroup(p)) ? advOf(p).reduce((t,[,l]) => t+l, 0)/2 : 0;
 function makeSim(f, manual) {
   const sides = [f.home,f.away].map(club => {
     const mine = club === S.club.name;

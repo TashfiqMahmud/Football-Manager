@@ -3,20 +3,35 @@ const TIERS = ["C","B","B+","A","A+","S","S+","SS","SSS"];
 const ADV = {att:["Clinical Touch","Ghost Step","Ice Finish","Blind-side Run"], wide:["Ghost Step","Blur Dribble","Curled Cannon","Whip Cross"],
   mid:["Maestro Vision","Metronome","Killer Pass","Engine Room"], def:["Iron Wall","Read the Game","Perfect Tackle","Sky Commander"], gk:["Cat Reflex","Wall of Hands","Sweeper Sense","Penalty Reader"]};
 const advGroup = p => p.primaryPosition === "GK" ? "gk" : ["CB","LB","RB"].includes(p.primaryPosition) ? "def" : ["CDM","CM","CAM"].includes(p.primaryPosition) ? "mid" : p.primaryPosition === "ST" ? "att" : "wide";
-const advSlots = p => ({"GOAT":2,"World-Class":1,"National":1})[tierOf(p.pot)] || 0;
-const advMax = p => tierOf(p.pot) === "National" ? 7 : 8;
+/* Tier rules (0=C 1=B 2=B+ 3=A 4=A+ 5=S 6=S+ 7=SS 8=SSS). Skill 0 is the signature skill. */
+const CLASS_RULES = {"GOAT":{slots:4, start:[4,6]}, "World-Class":{slots:3, start:[3,5]}, "National":{slots:2, start:[1,3]}, other:{slots:2, start:[0,2]}};
+const SIGNATURE = {att:{Finisher:0, Dribbler:1, Athlete:3}, wide:{Dribbler:1, Finisher:2, Playmaker:3}, mid:{Playmaker:0, Dribbler:1, Athlete:3, "Ball Winner":3},
+  def:{"Ball Winner":2, Playmaker:1, Athlete:3}, gk:{}};
+const rulesOf = p => CLASS_RULES[tierOf(p.pot)] || CLASS_RULES.other;
+const advSlots = p => rulesOf(p).slots;
+const roll = (p, salt) => Math.floor(seeded(p.id*31 + salt)()*100);
+function capOf(p, i) {
+  const t = tierOf(p.pot);
+  if (t === "GOAT") return i === 0 ? 8 : i === 1 ? (roll(p,1) < 35 ? 8 : 7) : 6;
+  if (t === "World-Class") return i === 0 ? (roll(p,2) < 15 ? 8 : 7) : 6;
+  return t === "National" ? 6 : 5;
+}
 function advOf(p) {
-  if (!p.adv) {
-    const pool = ADV[advGroup(p)], level = p.ovr >= 75 ? 3 : p.ovr >= 65 ? 1 : 0;
-    p.adv = Array.from({length:advSlots(p)}, (_,k) => [pool[(p.id+k) % pool.length], level]);
-    p.sp = p.sp || 0;
+  if (!p.adv || p.advV !== 2 || p.adv.length < advSlots(p)) {
+    const group = advGroup(p), pool = ADV[group], first = SIGNATURE[group][styleOf(p)] || 0;
+    const names = [pool[first], ...pool.filter((_,k) => k !== first)], old = Object.fromEntries(p.adv || []);
+    const [lo,hi] = rulesOf(p).start;
+    p.adv = names.slice(0, advSlots(p)).map((n,i) => [n, Math.min(capOf(p,i), Math.max(old[n] ?? 0, lo + roll(p,10+i) % (hi-lo+1)))]);
+    p.advV = 2; p.sp = p.sp || 0;
   }
   return p.adv;
 }
-const advCost = level => (level+1)*3;
+const advCost = level => level === 7 ? 40 : (level+1)*3;
+/* SSS also needs a proven player: 82+ rating */
+const sssLocked = (p, level) => level === 7 && p.ovr < 82;
 function upgradeAdv(id, i) {
   const p = get(id), a = advOf(p)[i];
-  if (!S.squad.includes(id) || live || !a || a[1] >= advMax(p) || p.sp < advCost(a[1])) return;
+  if (!S.squad.includes(id) || live || !a || a[1] >= capOf(p,i) || p.sp < advCost(a[1]) || sssLocked(p,a[1])) return;
   p.sp -= advCost(a[1]); a[1]++;
   log(`✨ ${p.name}: ${a[0]} upgraded to ${TIERS[a[1]]}.`); draw();
 }
@@ -28,7 +43,7 @@ function dailyTraining(id) {
 }
 
 const baseFit = fit;
-fit = (p, slot) => baseFit(p, slot) + Math.round(advOf(p).reduce((t,[,l]) => t + l, 0)*.3);
+fit = (p, slot) => baseFit(p, slot) + Math.round(advOf(p).reduce((t,[,l]) => t + l, 0)*.15);
 const baseTrain = trainWeek;
 trainWeek = () => { baseTrain(); team().forEach(p => { if (advOf(p).length && !p.injury) p.sp++; }); };
 
@@ -95,7 +110,7 @@ playerProfile = id => {
   const p = get(id), own = S.squad.includes(id), clubs = {};
   p.history.map(h => [h[1],h[2],h[3],h[4]]).concat([[p.club,p.season.apps,p.season.goals,p.season.assists]]).forEach(([c,a,g,s]) => { const t = clubs[c] = clubs[c] || [0,0,0]; t[0] += a; t[1] += g; t[2] += s; });
   clubs[p.originClub] = clubs[p.originClub] || [0,0,0];
-  const skills = advOf(p).map(([n,l],i) => `<div class="info-row"><span>${n}: <b>${TIERS[l]}</b></span>${own && l < advMax(p) ? `<button ${p.sp >= advCost(l) ? "" : "disabled"} onclick="upgradeAdv(${id},${i})">Upgrade (${advCost(l)} pts)</button>` : ""}</div>`).join("");
+  const skills = advOf(p).map(([n,l],i) => `<div class="info-row"><span>${n}: <b>${TIERS[l]}</b> <span class="muted">max ${TIERS[capOf(p,i)]}${sssLocked(p,l) && capOf(p,i) === 8 ? ", SSS needs 82 rating" : ""}</span></span>${own && l < capOf(p,i) ? `<button ${p.sp >= advCost(l) && !sssLocked(p,l) ? "" : "disabled"} onclick="upgradeAdv(${id},${i})">Upgrade (${advCost(l)} pts)</button>` : ""}</div>`).join("");
   return baseProfile(id) + card("Ratings and special skills", `<p>Current <b>${p.ovr}</b> · Potential <b>${p.pot}</b> · ${tierOf(p.pot)}</p>${skills || "<p class='muted'>Special skills need National tier or higher.</p>"}
     ${own ? `<p>Development points: <b>${p.sp || 0}</b></p><button ${p.drill === S.careerWeek || p.injury ? "disabled" : ""} onclick="dailyTraining(${id})">Daily training (+1 pt)</button>` : ""}`)
     + card("Club history", htmlTable(["Club","Apps","Goals","Assists"], Object.entries(clubs).map(([c,v]) => `<tr><td>${esc(c)}</td>${v.map(x => `<td>${x}</td>`).join("")}</tr>`)));
@@ -129,7 +144,7 @@ views.training[1] = () => {
   const list = team();
   if (S.profileId !== null || !list.length) return baseTraining();
   const p = list.find(x => x.id === +ui.tp) || list[0], a = advOf(p);
-  const skills = a.map(([n,l],i) => `<div class="info-row"><span>${n}: <b>${TIERS[l]}</b></span>${l < advMax(p) ? `<button ${p.sp >= advCost(l) ? "" : "disabled"} onclick="upgradeAdv(${p.id},${i})">Upgrade (${advCost(l)} pts)</button>` : "<b>Max</b>"}</div>`).join("") || "<p class='muted'>Needs National tier or higher.</p>";
+  const skills = a.map(([n,l],i) => `<div class="info-row"><span>${n}: <b>${TIERS[l]}</b> <span class="muted">max ${TIERS[capOf(p,i)]}${sssLocked(p,l) && capOf(p,i) === 8 ? ", SSS needs 82 rating" : ""}</span></span>${l < capOf(p,i) ? `<button ${p.sp >= advCost(l) && !sssLocked(p,l) ? "" : "disabled"} onclick="upgradeAdv(${p.id},${i})">Upgrade (${advCost(l)} pts)</button>` : "<b>Max</b>"}</div>`).join("") || "<p class='muted'>Needs National tier or higher.</p>";
   const stats = Object.entries(p.attrs).filter(([k]) => p.pos === "GK" || !GK_ATTRS.includes(k)).map(([k,v]) => `<div class="info-row"><span>${k}: <b>${v}</b></span><button ${p.sp >= STAT_COST && statUsed(p) < STAT_LIMIT && v < statMax(p) ? "" : "disabled"} onclick="upgradeStat(${p.id},'${k}')">+1</button></div>`).join("");
   return header("Training", "Position shift, daily training, special skills and stats") +
     card("Player", `<select aria-label="Player" onchange="setUI('tp',this.value)">${list.map(x => `<option value="${x.id}" ${x === p ? "selected" : ""}>${esc(x.name)} (${x.pos} ${x.ovr}/${x.pot})</option>`).join("")}</select><p>Development points: <b>${p.sp || 0}</b></p><button ${p.drill === S.careerWeek || p.injury ? "disabled" : ""} onclick="dailyTraining(${p.id})">Daily training</button>`) +

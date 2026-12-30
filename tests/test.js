@@ -13,8 +13,22 @@ assert(S.squad.includes(t.id) && myTeamPick().bench.some(p=>p.id===t.id), "trans
 const lo=team().find(p=>p.pos!=="GK"); leave(lo,"On Loan","X"); lo.birth=S.seasonYear-20; S.loans.push({id:lo.id,back:S.careerWeek+1}); playWeek(false);
 assert(lo.status==="Senior" && !S.squad.includes(lo.id), "loan graduation");
 
-const g=S.players.find(p=>p.pot>=92); assert(advOf(g).length===2, "GOAT has two skills");
-const n=S.players.find(p=>tierOf(p.pot)==="National"); assert(advOf(n).length===1 && advMax(n)===7, "National stops at SS");
+const legacy=team()[0], legacySkill=ADV[advGroup(legacy)][0];
+legacy.adv=[[legacySkill,5]]; delete legacy.advV;
+assert.strictEqual(advOf(legacy).find(([n])=>n===legacySkill)[1],5,"legacy skill preserved");
+const RULE={"GOAT":[4,4,6,8],"World-Class":[3,3,5,8],"National":[2,1,3,6]};
+S.players.forEach(p=>{const tier=tierOf(p.pot),[n,lo,hi,max]=RULE[tier]||[2,0,2,5]; delete p.adv; const a=advOf(p);
+  assert(a.length===n,"slots "+tier); a.forEach(([,l],i)=>assert(l>=lo && l<=Math.min(hi,capOf(p,i)) && capOf(p,i)<=max,"range "+tier));
+  if(tier==="GOAT") assert(capOf(p,0)===8 && capOf(p,1)>=7,"GOAT caps"); });
+assert.strictEqual(advLevel(legacy,advGroup(legacy)),advOf(legacy).reduce((t,[,l])=>t+l,0)/2,"match skill balance");
+const goat=S.players.find(p=>tierOf(p.pot)==="GOAT"), wasInSquad=S.squad.includes(goat.id), oldOvr=goat.ovr, oldSp=goat.sp, oldLevel=goat.adv[0][1];
+if(!wasInSquad) S.squad.push(goat.id);
+goat.ovr=81; goat.sp=100; goat.adv[0][1]=7; upgradeAdv(goat.id,0);
+assert(goat.adv[0][1]===7 && goat.sp===100,"SSS rating lock");
+goat.ovr=82; upgradeAdv(goat.id,0);
+assert(goat.adv[0][1]===8 && goat.sp===60,"SSS upgrade");
+goat.ovr=oldOvr; goat.sp=oldSp; goat.adv[0][1]=oldLevel;
+if(!wasInSquad) S.squad.pop();
 
 for(let i=0;i<120;i++) playWeek(false);
 assert(S.club.season>1 && S.review, "season review");
